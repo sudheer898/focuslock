@@ -105,6 +105,10 @@ object Store {
         e.apply()
     }
 
+    /** Every app that has a timer. */
+    fun limitedPackages(c: Context): List<String> =
+        prefs(c).all.keys.filter { it.startsWith("limit_") }.map { it.removePrefix("limit_") }
+
     fun lockedUntil(c: Context, pkg: String): Long = prefs(c).getLong("locked_$pkg", 0L)
 
     fun isLocked(c: Context, pkg: String): Boolean = lockedUntil(c, pkg) > System.currentTimeMillis()
