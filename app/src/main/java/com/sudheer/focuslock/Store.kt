@@ -14,7 +14,86 @@ object Store {
     private fun prefs(c: Context): SharedPreferences =
         c.applicationContext.getSharedPreferences("focuslock", Context.MODE_PRIVATE)
 
-    private fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    private fun today(): String = dayKey(0)
+
+    /** "yyyy-MM-dd" for today (0), yesterday (-1), ... */
+    fun dayKey(offsetDays: Int): String {
+        val cal = java.util.Calendar.getInstance()
+        cal.add(java.util.Calendar.DAY_OF_YEAR, offsetDays)
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+    }
+
+    // ---------- Usage stats for every app (for the family dashboard) ----------
+
+    fun addStat(c: Context, pkg: String, deltaMs: Long) {
+        val p = prefs(c)
+        val k = "st|${today()}|$pkg"
+        p.edit().putLong(k, p.getLong(k, 0L) + deltaMs).apply()
+    }
+
+    fun addOpen(c: Context, pkg: String) {
+        val p = prefs(c)
+        val k = "so|${today()}|$pkg"
+        p.edit().putInt(k, p.getInt(k, 0) + 1).apply()
+    }
+
+    /** pkg -> [milliseconds, opens] */
+    fun statsForDay(c: Context, day: String): Map<String, LongArray> {
+        val out = HashMap<String, LongArray>()
+        prefs(c).all.forEach { (k, v) ->
+            if (k.startsWith("st|$day|") && v is Long) {
+                out.getOrPut(k.removePrefix("st|$day|")) { longArrayOf(0L, 0L) }[0] = v
+            } else if (k.startsWith("so|$day|") && v is Int) {
+                out.getOrPut(k.removePrefix("so|$day|")) { longArrayOf(0L, 0L) }[1] = v.toLong()
+            }
+        }
+        return out
+    }
+
+    /** Keep only the last few days of stats on the phone. */
+    fun cleanupStats(c: Context, keepDays: Int) {
+        val keep = (0 until keepDays).map { dayKey(-it) }.toSet()
+        val p = prefs(c)
+        val e = p.edit()
+        p.all.keys.forEach { k ->
+            if (k.startsWith("st|") || k.startsWith("so|")) {
+                val day = k.split('|').getOrNull(1)
+                if (day == null || day !in keep) e.remove(k)
+            }
+        }
+        e.apply()
+    }
+
+    // ---------- Cloud account (Firebase) ----------
+
+    fun saveCloud(c: Context, uid: String, idToken: String, refreshToken: String, expiresAt: Long) {
+        prefs(c).edit()
+            .putString("cloud_uid", uid)
+            .putString("cloud_id", idToken)
+            .putString("cloud_refresh", refreshToken)
+            .putLong("cloud_exp", expiresAt)
+            .apply()
+    }
+
+    fun hasCloud(c: Context): Boolean = !prefs(c).getString("cloud_refresh", null).isNullOrBlank()
+    fun cloudUid(c: Context): String = prefs(c).getString("cloud_uid", "") ?: ""
+    fun cloudIdToken(c: Context): String = prefs(c).getString("cloud_id", "") ?: ""
+    fun cloudRefresh(c: Context): String = prefs(c).getString("cloud_refresh", "") ?: ""
+    fun cloudExpiry(c: Context): Long = prefs(c).getLong("cloud_exp", 0L)
+
+    fun deviceId(c: Context): String {
+        val p = prefs(c)
+        p.getString("device_id", null)?.let { return it }
+        val id = java.util.UUID.randomUUID().toString().replace("-", "").take(16)
+        p.edit().putString("device_id", id).apply()
+        return id
+    }
+
+    fun deviceName(c: Context): String = prefs(c).getString("device_name", "") ?: ""
+
+    fun setDeviceName(c: Context, name: String) {
+        prefs(c).edit().putString("device_name", name).apply()
+    }
 
     // ---------- Timers ----------
 
@@ -130,7 +209,8 @@ object Store {
     }
 
     fun logout(c: Context) {
-        prefs(c).edit().remove("user_email").remove("user_phone").remove("user_token").apply()
+        prefs(c).edit().remove("user_email").remove("user_phone").remove("user_token")
+            .remove("cloud_uid").remove("cloud_id").remove("cloud_refresh").remove("cloud_exp").apply()
     }
 
     // Offline accounts (used only when no Firebase key is set)

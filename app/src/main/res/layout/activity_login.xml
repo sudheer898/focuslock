@@ -53,6 +53,16 @@
             android:hint="Phone number (optional, e.g. +33 7…)"
             android:inputType="phone" />
 
+        <EditText
+            android:id="@+id/edtDevice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:hint="Phone name (e.g. My phone, Kittu phone)"
+            android:importantForAutofill="no"
+            android:inputType="textCapWords"
+            android:maxLength="30" />
+
         <TextView
             android:id="@+id/txtError"
             android:layout_width="wrap_content"

@@ -9,9 +9,7 @@ import android.widget.EditText
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
+import android.os.Build
 
 /**
  * Login with email + password (phone number is saved with the profile).
@@ -20,11 +18,10 @@ import java.net.URL
  */
 class LoginActivity : AppCompatActivity() {
 
-    private val apiKey = BuildConfig.FIREBASE_API_KEY
-
     private lateinit var edtEmail: EditText
     private lateinit var edtPassword: EditText
     private lateinit var edtPhone: EditText
+    private lateinit var edtDevice: EditText
     private lateinit var txtError: TextView
     private lateinit var progress: ProgressBar
     private lateinit var btnLogin: Button
@@ -41,14 +38,17 @@ class LoginActivity : AppCompatActivity() {
         edtEmail = findViewById(R.id.edtEmail)
         edtPassword = findViewById(R.id.edtPassword)
         edtPhone = findViewById(R.id.edtPhone)
+        edtDevice = findViewById(R.id.edtDevice)
+        edtDevice.setText(Store.deviceName(this).ifBlank { Build.MODEL ?: "" })
         txtError = findViewById(R.id.txtError)
         progress = findViewById(R.id.progress)
         btnLogin = findViewById(R.id.btnLogin)
         btnCreate = findViewById(R.id.btnCreate)
 
         findViewById<TextView>(R.id.txtMode).text =
-            if (apiKey.isBlank()) "Offline mode: your account is saved only on this phone."
-            else "Online account (Firebase)."
+            if (!Cloud.enabled()) "Offline mode: your account is saved only on this phone."
+            else "Family account: use the SAME email and password on every phone in your family " +
+                "(yours and the kids'). Give each phone its own name. Usage time is shared with the family dashboard."
 
         btnLogin.setOnClickListener { submit(create = false) }
         btnCreate.setOnClickListener { submit(create = true) }
@@ -58,6 +58,7 @@ class LoginActivity : AppCompatActivity() {
         val email = edtEmail.text.toString().trim()
         val password = edtPassword.text.toString()
         val phone = edtPhone.text.toString().trim()
+        val device = edtDevice.text.toString().trim()
 
         when {
             !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> return showError("Enter a valid email.")
@@ -68,18 +69,28 @@ class LoginActivity : AppCompatActivity() {
 
         setBusy(true)
         Thread {
-            val (token, error) = if (apiKey.isBlank()) {
-                localAuth(email, password, create)
+            var error: String? = null
+            if (!Cloud.enabled()) {
+                error = localAuth(email, password, create).second
             } else {
-                firebaseAuth(email, password, create)
+                try {
+                    val a = Cloud.auth(email, password, create)
+                    Store.saveCloud(this, a.uid, a.idToken, a.refreshToken, a.expiresAt)
+                } catch (ex: Cloud.CloudError) {
+                    error = ex.message
+                } catch (ex: Exception) {
+                    error = "Login failed. Try again."
+                }
             }
+            val err = error
             runOnUiThread {
                 setBusy(false)
-                if (error == null) {
-                    Store.saveUser(this, email, phone, token)
+                if (err == null) {
+                    Store.saveUser(this, email, phone, null)
+                    Store.setDeviceName(this, device.ifBlank { Build.MODEL ?: "Phone" })
                     openMain()
                 } else {
-                    showError(error)
+                    showError(err)
                 }
             }
         }.start()
@@ -103,54 +114,6 @@ class LoginActivity : AppCompatActivity() {
                 else -> null to null
             }
         }
-    }
-
-    /** Returns (token, error). */
-    private fun firebaseAuth(email: String, password: String, create: Boolean): Pair<String?, String?> {
-        val endpoint = if (create) "accounts:signUp" else "accounts:signInWithPassword"
-        return try {
-            val url = URL("https://identitytoolkit.googleapis.com/v1/$endpoint?key=$apiKey")
-            val conn = url.openConnection() as HttpURLConnection
-            conn.requestMethod = "POST"
-            conn.connectTimeout = 15000
-            conn.readTimeout = 15000
-            conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/json")
-            val body = JSONObject()
-                .put("email", email)
-                .put("password", password)
-                .put("returnSecureToken", true)
-                .toString()
-            conn.outputStream.use { it.write(body.toByteArray()) }
-
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
-            conn.disconnect()
-
-            if (code in 200..299) {
-                JSONObject(text).optString("idToken") to null
-            } else {
-                val msg = try {
-                    JSONObject(text).optJSONObject("error")?.optString("message") ?: ""
-                } catch (ex: Exception) {
-                    ""
-                }
-                null to friendly(msg)
-            }
-        } catch (e: Exception) {
-            null to "No internet connection. Try again."
-        }
-    }
-
-    private fun friendly(code: String): String = when {
-        code == "EMAIL_EXISTS" -> "This email already has an account. Tap Login."
-        code == "INVALID_LOGIN_CREDENTIALS" || code == "INVALID_PASSWORD" || code == "EMAIL_NOT_FOUND" ->
-            "Wrong email or password."
-        code.startsWith("WEAK_PASSWORD") -> "Password must be at least 6 characters."
-        code.startsWith("TOO_MANY_ATTEMPTS") -> "Too many tries. Wait a few minutes."
-        code.isBlank() -> "Login failed. Try again."
-        else -> "Login failed: $code"
     }
 
     private fun setBusy(busy: Boolean) {

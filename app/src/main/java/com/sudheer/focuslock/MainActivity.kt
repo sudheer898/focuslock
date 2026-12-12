@@ -44,16 +44,18 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!Store.isLoggedIn(this)) {
+        // When the family cloud is set up, an old offline login must sign in again online.
+        if (!Store.isLoggedIn(this) || (Cloud.enabled() && !Store.hasCloud(this))) {
+            Store.logout(this)
             startActivity(Intent(this, LoginActivity::class.java))
             finish()
             return
         }
         setContentView(R.layout.activity_main)
 
-        val phone = Store.phone(this)
+        val deviceName = Store.deviceName(this)
         findViewById<TextView>(R.id.txtUser).text =
-            Store.email(this) + if (phone.isNotBlank()) "  •  $phone" else ""
+            Store.email(this) + if (deviceName.isNotBlank()) "  •  $deviceName" else ""
 
         findViewById<Button>(R.id.btnLogout).setOnClickListener { confirmLogout() }
         findViewById<Button>(R.id.btnAccess).setOnClickListener {
@@ -66,6 +68,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnParentMode).setOnClickListener { onParentModeClicked() }
+        val btnFamily = findViewById<Button>(R.id.btnFamily)
+        btnFamily.visibility = if (Cloud.enabled() && Store.hasCloud(this)) View.VISIBLE else View.GONE
+        btnFamily.setOnClickListener {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.DASHBOARD_URL)))
+        }
 
         adapter = AppAdapter { onAppClicked(it) }
         val recycler = findViewById<RecyclerView>(R.id.recycler)
@@ -83,6 +90,15 @@ class MainActivity : AppCompatActivity() {
         if (::adapter.isInitialized) {
             handler.removeCallbacks(refresher)
             handler.post(refresher)
+        }
+        if (Cloud.enabled() && Store.hasCloud(this)) {
+            val app = applicationContext
+            Thread {
+                try {
+                    Cloud.upload(app)
+                } catch (ex: Exception) {
+                }
+            }.start()
         }
     }
 

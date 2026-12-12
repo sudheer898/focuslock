@@ -34,6 +34,14 @@
         </LinearLayout>
 
         <Button
+            android:id="@+id/btnFamily"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="📊 Family"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/btnLogout"
             style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"

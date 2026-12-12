@@ -6,9 +6,13 @@ plugins {
 // Optional: Firebase Web API key for email login.
 // Pass it with -PFIREBASE_API_KEY=... or the FIREBASE_API_KEY environment variable (GitHub secret).
 // If it is empty, the app uses an offline account stored only on the phone.
-val firebaseKey: String = (project.findProperty("FIREBASE_API_KEY") as String?)
-    ?: System.getenv("FIREBASE_API_KEY")
-    ?: ""
+fun config(name: String): String =
+    (project.findProperty(name) as String?)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: ""
+
+val firebaseKey = config("FIREBASE_API_KEY")
+val firebaseProject = config("FIREBASE_PROJECT_ID")
 
 android {
     namespace = "com.sudheer.focuslock"
@@ -21,6 +25,8 @@ android {
         versionCode = 2
         versionName = "1.1"
         buildConfigField("String", "FIREBASE_API_KEY", "\"$firebaseKey\"")
+        buildConfigField("String", "FIREBASE_PROJECT_ID", "\"$firebaseProject\"")
+        buildConfigField("String", "DASHBOARD_URL", "\"https://sudheer898.github.io/focuslock/\"")
     }
 
     // Fixed key so every new build installs as an update over the old one.

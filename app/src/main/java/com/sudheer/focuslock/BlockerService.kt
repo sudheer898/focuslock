@@ -13,6 +13,7 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Watches which app is in front.
@@ -29,6 +30,9 @@ class BlockerService : AccessibilityService() {
     private var warned5 = false
     private var warned1 = false
     private val ignored = HashSet<String>()
+    private val launchers = HashSet<String>()
+    private val syncing = AtomicBoolean(false)
+    private var tickCount = 0L
     private var lastGuardCheck = 0L
     private var lastWall = 0L
     private var lastElapsed = 0L
@@ -63,6 +67,11 @@ class BlockerService : AccessibilityService() {
             imm.enabledInputMethodList.forEach { ignored.add(it.packageName) }
         } catch (ex: Exception) {
         }
+        try {
+            val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            packageManager.queryIntentActivities(home, 0).forEach { launchers.add(it.activityInfo.packageName) }
+        } catch (ex: Exception) {
+        }
         lastTick = System.currentTimeMillis()
         handler.removeCallbacks(tick)
         handler.post(tick)
@@ -78,6 +87,7 @@ class BlockerService : AccessibilityService() {
 
         if (pkg != currentPkg) {
             addElapsed()
+            if (pkg != packageName && pkg !in launchers) Store.addOpen(this, pkg)
             currentPkg = pkg
             warned5 = false
             warned1 = false
@@ -127,6 +137,10 @@ class BlockerService : AccessibilityService() {
     private fun addElapsed() {
         val now = System.currentTimeMillis()
         val pkg = currentPkg
+        val delta0 = (now - lastTick).coerceIn(0L, 5000L)
+        if (pkg != null && pkg != packageName && pkg !in launchers && delta0 > 0 && screenActive()) {
+            Store.addStat(this, pkg, delta0)
+        }
         if (pkg != null && pkg != packageName &&
             Store.limitMin(this, pkg) > 0 && !Store.isLocked(this, pkg) && screenActive()
         ) {
@@ -137,6 +151,8 @@ class BlockerService : AccessibilityService() {
     }
 
     private fun onTick() {
+        tickCount++
+        if (tickCount % 300L == 10L) syncNow() // about every 5 minutes
         checkClockJump()
         addElapsed()
         val pkg = currentPkg ?: return
@@ -185,6 +201,20 @@ class BlockerService : AccessibilityService() {
         } catch (ex: Exception) {
         }
         currentPkg = null
+    }
+
+    private fun syncNow() {
+        if (!Cloud.enabled() || !Store.hasCloud(this)) return
+        if (!syncing.compareAndSet(false, true)) return
+        val app = applicationContext
+        Thread {
+            try {
+                Cloud.upload(app)
+            } catch (ex: Exception) {
+            } finally {
+                syncing.set(false)
+            }
+        }.start()
     }
 
     private fun toast(message: String) {
