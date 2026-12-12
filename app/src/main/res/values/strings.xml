@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">FocusLock</string>
+    <string name="service_label">FocusLock blocker</string>
+    <string name="service_description">FocusLock watches which app is open so it can count your time on apps that have a timer, close them when time is up and keep them locked for 24 hours. It does not read your messages or screen content.</string>
+</resources>

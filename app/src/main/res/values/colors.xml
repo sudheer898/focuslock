@@ -1,0 +1,6 @@
+<resources>
+    <color name="brand">#5B4BFF</color>
+    <color name="danger">#E5484D</color>
+    <color name="ok">#2F9E62</color>
+    <color name="muted">#8A8F98</color>
+</resources>
