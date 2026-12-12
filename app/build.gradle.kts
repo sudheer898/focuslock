@@ -18,12 +18,25 @@ android {
         applicationId = "com.sudheer.focuslock"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         buildConfigField("String", "FIREBASE_API_KEY", "\"$firebaseKey\"")
     }
 
+    // Fixed key so every new build installs as an update over the old one.
+    signingConfigs {
+        create("shared") {
+            storeFile = rootProject.file("keystore/focuslock-debug.jks")
+            storePassword = "focuslock"
+            keyAlias = "focuslock"
+            keyPassword = "focuslock"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("shared")
+        }
         release {
             isMinifyEnabled = false
         }

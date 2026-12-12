@@ -6,6 +6,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.InputFilter
+import android.text.InputType
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -34,6 +36,7 @@ class MainActivity : AppCompatActivity() {
     private val refresher = object : Runnable {
         override fun run() {
             updateAccessCard()
+            updateParentCard()
             adapter.notifyDataSetChanged()
             handler.postDelayed(this, 5000)
         }
@@ -61,6 +64,8 @@ class MainActivity : AppCompatActivity() {
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
             )
         }
+
+        findViewById<Button>(R.id.btnParentMode).setOnClickListener { onParentModeClicked() }
 
         adapter = AppAdapter { onAppClicked(it) }
         val recycler = findViewById<RecyclerView>(R.id.recycler)
@@ -123,14 +128,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun onAppClicked(item: AppItem) {
         if (Store.isLocked(this, item.pkg)) {
-            AlertDialog.Builder(this)
+            val b = AlertDialog.Builder(this)
                 .setTitle("${item.label} is locked 🔒")
-                .setMessage(
+                .setPositiveButton("OK", null)
+            if (Store.isParentMode(this)) {
+                b.setMessage("Opens again at ${Store.formatTime(Store.lockedUntil(this, item.pkg))}.")
+                b.setNeutralButton("Parent unlock") { _, _ ->
+                    askPin("Unlock ${item.label} now?") {
+                        Store.unlockApp(this, item.pkg)
+                        toast("${item.label} unlocked ✅")
+                        applyFilter()
+                    }
+                }
+            } else {
+                b.setMessage(
                     "Opens again at ${Store.formatTime(Store.lockedUntil(this, item.pkg))}.\n\n" +
                         "Strict mode: you can't change this timer until the lock ends."
                 )
-                .setPositiveButton("OK", null)
-                .show()
+            }
+            b.show()
             return
         }
 
@@ -153,7 +169,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun changeLimit(item: AppItem, current: Int, newMin: Int) {
         val loosening = current > 0 && (newMin == 0 || newMin > current)
-        if (loosening) {
+        if (Store.isParentMode(this)) {
+            askPin("Parent PIN needed to change timers") { saveLimit(item, newMin) }
+        } else if (loosening) {
             askStrictPhrase { saveLimit(item, newMin) }
         } else {
             saveLimit(item, newMin)
@@ -227,13 +245,107 @@ class MainActivity : AppCompatActivity() {
     // ---------- Account ----------
 
     private fun confirmLogout() {
+        if (Store.isParentMode(this)) {
+            askPin("Parent PIN needed to logout") { doLogout() }
+            return
+        }
         AlertDialog.Builder(this)
             .setTitle("Logout?")
             .setMessage("Your timers and locks stay active after logout.")
-            .setPositiveButton("Logout") { _, _ ->
-                Store.logout(this)
-                startActivity(Intent(this, LoginActivity::class.java))
-                finish()
+            .setPositiveButton("Logout") { _, _ -> doLogout() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun doLogout() {
+        Store.logout(this)
+        startActivity(Intent(this, LoginActivity::class.java))
+        finish()
+    }
+
+    // ---------- Parent mode ----------
+
+    private fun updateParentCard() {
+        val on = Store.isParentMode(this)
+        val status = findViewById<TextView>(R.id.txtParentStatus)
+        status.text = if (on) "🔐 Parent mode is ON" else "👨‍👩‍👧 Parent mode is OFF"
+        status.setTextColor(ContextCompat.getColor(this, if (on) R.color.ok else R.color.muted))
+        findViewById<TextView>(R.id.txtParentHelp).text =
+            if (on) "Timers, logout, blocker and uninstall need the PIN."
+            else "For kids' phones: lock all changes with a PIN."
+        findViewById<Button>(R.id.btnParentMode).text = if (on) "Turn off" else "Turn on"
+    }
+
+    private fun onParentModeClicked() {
+        if (Store.isParentMode(this)) {
+            askPin("Turn off Parent mode?") {
+                Store.disableParentMode(this)
+                toast("Parent mode is OFF")
+                updateParentCard()
+            }
+        } else {
+            setupParentPin()
+        }
+    }
+
+    private fun pinInput(hint: String): EditText = EditText(this).apply {
+        this.hint = hint
+        inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        filters = arrayOf<InputFilter>(InputFilter.LengthFilter(8))
+    }
+
+    private fun setupParentPin() {
+        val pin1 = pinInput("New PIN (4–8 digits)")
+        val pin2 = pinInput("Type PIN again")
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 0)
+            addView(pin1)
+            addView(pin2)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Turn on Parent mode")
+            .setMessage(
+                "Kids won't be able to change timers, logout, switch off the blocker or uninstall FocusLock.\n\n" +
+                    "⚠️ Don't forget this PIN."
+            )
+            .setView(box)
+            .setPositiveButton("Turn on") { _, _ ->
+                val a = pin1.text.toString()
+                val b = pin2.text.toString()
+                when {
+                    !Regex("^[0-9]{4,8}$").matches(a) -> toast("PIN must be 4 to 8 digits")
+                    a != b -> toast("PINs don't match. Try again.")
+                    else -> {
+                        Store.setParentPin(this, a)
+                        toast("Parent mode is ON 🔐")
+                        updateParentCard()
+                        if (!BlockerService.isEnabled(this)) {
+                            toast("Now turn on the blocker, or Parent mode can't protect anything")
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun askPin(title: String, onOk: () -> Unit) {
+        val blockedUntil = Store.pinBlockedUntil(this)
+        if (blockedUntil > System.currentTimeMillis()) {
+            toast("Too many wrong tries. Wait until " + Store.formatTime(blockedUntil))
+            return
+        }
+        val input = pinInput("Parent PIN")
+        val box = LinearLayout(this).apply {
+            setPadding(48, 16, 48, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(box)
+            .setPositiveButton("OK") { _, _ ->
+                if (Store.verifyPin(this, input.text.toString())) onOk() else toast("Wrong PIN")
             }
             .setNegativeButton("Cancel", null)
             .show()

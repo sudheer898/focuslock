@@ -52,6 +52,65 @@ object Store {
             .apply()
     }
 
+    /** Parent unlock: remove the 24-hour lock now. */
+    fun unlockApp(c: Context, pkg: String) {
+        prefs(c).edit().remove("locked_$pkg").apply()
+    }
+
+    /** If someone moves the phone clock forward, push every lock forward by the same amount. */
+    fun shiftLocks(c: Context, deltaMs: Long) {
+        val p = prefs(c)
+        val now = System.currentTimeMillis()
+        val e = p.edit()
+        p.all.forEach { (key, value) ->
+            if (key.startsWith("locked_") && value is Long && value + deltaMs > now) {
+                e.putLong(key, value + deltaMs)
+            }
+        }
+        e.apply()
+    }
+
+    // ---------- Parent mode ----------
+
+    fun isParentMode(c: Context): Boolean = prefs(c).getString("parent_pin", null) != null
+
+    fun setParentPin(c: Context, pin: String) {
+        prefs(c).edit().putString("parent_pin", sha256("focuslock-pin:$pin")).putInt("pin_fails", 0).apply()
+    }
+
+    fun disableParentMode(c: Context) {
+        prefs(c).edit().remove("parent_pin").remove("guard_until").apply()
+    }
+
+    fun pinBlockedUntil(c: Context): Long = prefs(c).getLong("pin_block", 0L)
+
+    /** Checks the PIN. 5 wrong tries = 5 minutes wait. */
+    fun verifyPin(c: Context, pin: String): Boolean {
+        val p = prefs(c)
+        if (pinBlockedUntil(c) > System.currentTimeMillis()) return false
+        val ok = p.getString("parent_pin", null) == sha256("focuslock-pin:$pin")
+        if (ok) {
+            p.edit().putInt("pin_fails", 0).apply()
+        } else {
+            val fails = p.getInt("pin_fails", 0) + 1
+            val e = p.edit()
+            if (fails >= 5) {
+                e.putInt("pin_fails", 0).putLong("pin_block", System.currentTimeMillis() + 5 * 60_000L)
+            } else {
+                e.putInt("pin_fails", fails)
+            }
+            e.apply()
+        }
+        return ok
+    }
+
+    /** After the parent enters the PIN on the guard screen, Settings stay open for 5 minutes. */
+    fun isGuardUnlocked(c: Context): Boolean = prefs(c).getLong("guard_until", 0L) > System.currentTimeMillis()
+
+    fun unlockGuard(c: Context) {
+        prefs(c).edit().putLong("guard_until", System.currentTimeMillis() + 5 * 60_000L).apply()
+    }
+
     fun formatTime(ms: Long): String = SimpleDateFormat("HH:mm, d MMM", Locale.getDefault()).format(Date(ms))
 
     // ---------- User ----------

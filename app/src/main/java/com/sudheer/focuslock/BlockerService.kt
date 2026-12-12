@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
@@ -28,6 +29,23 @@ class BlockerService : AccessibilityService() {
     private var warned5 = false
     private var warned1 = false
     private val ignored = HashSet<String>()
+    private var lastGuardCheck = 0L
+    private var lastWall = 0L
+    private var lastElapsed = 0L
+
+    /** Screens where the blocker could be switched off or the app uninstalled. */
+    private val guarded = setOf(
+        "com.android.settings",
+        "com.samsung.accessibility",
+        "com.google.android.packageinstaller",
+        "com.android.packageinstaller",
+        "com.samsung.android.packageinstaller",
+        "com.google.android.permissioncontroller",
+        "com.android.permissioncontroller",
+        "com.miui.securitycenter",
+        "com.coloros.safecenter",
+        "com.oplus.safecenter"
+    )
 
     private val tick = object : Runnable {
         override fun run() {
@@ -51,8 +69,11 @@ class BlockerService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (event == null) return
         val pkg = event.packageName?.toString() ?: return
+
+        if (pkg in guarded) guardCheck()
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         if (pkg in ignored) return
 
         if (pkg != currentPkg) {
@@ -64,6 +85,37 @@ class BlockerService : AccessibilityService() {
         if (pkg != packageName && Store.isLocked(this, pkg)) {
             block(pkg, justLocked = false)
         }
+    }
+
+    /** Parent mode: if a Settings/uninstall screen mentions FocusLock, close it (unless the parent unlocked it). */
+    private fun guardCheck() {
+        if (!Store.isParentMode(this) || Store.isGuardUnlocked(this)) return
+        val now = System.currentTimeMillis()
+        if (now - lastGuardCheck < 400) return
+        lastGuardCheck = now
+        val root = rootInActiveWindow ?: return
+        val rootPkg = root.packageName?.toString() ?: return
+        if (rootPkg !in guarded) return
+        val hits = try {
+            root.findAccessibilityNodeInfosByText("FocusLock")
+        } catch (ex: Exception) {
+            emptyList()
+        }
+        if (hits.isNotEmpty()) {
+            showBlockScreen(BlockedActivity.MODE_GUARD, "", false)
+        }
+    }
+
+    /** Catches the phone clock being moved forward to skip a lock. */
+    private fun checkClockJump() {
+        val wall = System.currentTimeMillis()
+        val elapsed = SystemClock.elapsedRealtime()
+        if (lastWall > 0) {
+            val jump = (wall - lastWall) - (elapsed - lastElapsed)
+            if (jump > 60_000L) Store.shiftLocks(this, jump)
+        }
+        lastWall = wall
+        lastElapsed = elapsed
     }
 
     private fun screenActive(): Boolean {
@@ -85,6 +137,7 @@ class BlockerService : AccessibilityService() {
     }
 
     private fun onTick() {
+        checkClockJump()
         addElapsed()
         val pkg = currentPkg ?: return
         if (pkg == packageName) return
@@ -112,13 +165,18 @@ class BlockerService : AccessibilityService() {
     }
 
     private fun block(pkg: String, justLocked: Boolean) {
+        showBlockScreen(BlockedActivity.MODE_APP, pkg, justLocked)
+    }
+
+    private fun showBlockScreen(mode: String, pkg: String, justLocked: Boolean) {
         val now = System.currentTimeMillis()
-        if (now - lastBlockAt < 2000) return
+        if (now - lastBlockAt < 1500) return
         lastBlockAt = now
 
         performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
         val intent = Intent(this, BlockedActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(BlockedActivity.EXTRA_MODE, mode)
             putExtra(BlockedActivity.EXTRA_PKG, pkg)
             putExtra(BlockedActivity.EXTRA_JUST_LOCKED, justLocked)
         }

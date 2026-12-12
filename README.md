@@ -10,6 +10,8 @@ FocusLock helps you stop endless scrolling. Pick an app (for example Instagram),
 - **24-hour lock**: opening a locked app closes it again immediately.
 - **Warnings** at 5 minutes and 1 minute left.
 - **Strict mode**: a locked timer cannot be changed; removing or raising a timer requires typing a commitment sentence.
+- **Parent mode** (for kids' phones): a PIN locks timer changes and logout; Settings screens that mention FocusLock (accessibility switch, app info, uninstall dialog) are closed unless the parent enters the PIN; parents can unlock a locked app early.
+- **Clock-change protection**: moving the phone clock forward pushes locks forward too.
 - Counts time only while the screen is on and unlocked; the keyboard and notification shade do not stop the count.
 
 ## How it works
@@ -18,6 +20,7 @@ FocusLock helps you stop endless scrolling. Pick an app (for example Instagram),
 | Detect the app in front | `AccessibilityService` (`TYPE_WINDOW_STATE_CHANGED` events only, no screen content read) |
 | Close the app | `performGlobalAction(GLOBAL_ACTION_HOME)` + full-screen `BlockedActivity` |
 | List apps | `PackageManager.queryIntentActivities` with a `<queries>` launcher filter |
+| Parent guard | Window content check (`findAccessibilityNodeInfosByText`) on Settings / package installer screens, only when Parent mode is on |
 | Storage | `SharedPreferences` (timers, usage, lock times) |
 | Login | Firebase Identity Toolkit REST (`accounts:signUp`, `accounts:signInWithPassword`) |
 
@@ -34,6 +37,9 @@ Tech: Kotlin, AndroidX, Material 3, minSdk 26 (Android 8), targetSdk 34.
 3. Tap **Turn on blocker** → Installed apps → FocusLock blocker → On.
    On Android 13+ the switch may be grey: App info → ⋮ → **Allow restricted settings**, then try again.
 4. Tap Instagram → choose a time. Done.
+
+## Signing
+Builds are signed with `keystore/focuslock-debug.jks` (a shared debug key, password `focuslock`) so new versions install as updates. It is a demo key: do not use it for a Play Store release.
 
 ## Roadmap
 - Web dashboard synced with Firestore (view usage and set timers from a laptop)
