@@ -1,5 +1,5 @@
-// Filled in from the Firebase console (Project settings → General).
+// Firebase web config (public by design; data is protected by Firestore security rules).
 window.FOCUSLOCK_CONFIG = {
-  apiKey: "",
-  projectId: ""
+  apiKey: "AIzaSyC4J1QovDsxIFh6Gtvs0Tyen5ckFEcdM8Q",
+  projectId: "focuslock-a779a"
 };

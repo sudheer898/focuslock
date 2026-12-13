@@ -31,6 +31,22 @@ Tech: Kotlin, AndroidX, Material 3, minSdk 26 (Android 8), targetSdk 34.
 - **Android Studio**: open the folder, press Run.
 - Optional online login: add a repository secret `FIREBASE_API_KEY` (Firebase console → Project settings → Web API key, with Email/Password sign-in enabled).
 
+## Family dashboard
+Every phone logged in to the same family account sends, about every 5 minutes, the time spent per app, open counts, timers and locks to Firestore (`users/{uid}/devices/{deviceId}/days/{yyyy-mm-dd}`). Only app names and durations are sent.
+The web dashboard in `docs/` (GitHub Pages: https://sudheer898.github.io/focuslock/) shows every phone, today's total, a 7-day chart, per-app time and current locks.
+
+Firestore rules:
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
+```
+
 ## Install on the phone
 1. Download `FocusLock.apk` from Releases and install it (allow "install unknown apps" for your browser).
 2. Open FocusLock → create an account.
