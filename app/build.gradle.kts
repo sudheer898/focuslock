@@ -22,8 +22,8 @@ android {
         applicationId = "com.sudheer.focuslock"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
         buildConfigField("String", "FIREBASE_API_KEY", "\"$firebaseKey\"")
         buildConfigField("String", "FIREBASE_PROJECT_ID", "\"$firebaseProject\"")
         buildConfigField("String", "DASHBOARD_URL", "\"https://sudheer898.github.io/focuslock/\"")

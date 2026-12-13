@@ -55,9 +55,12 @@ class MainActivity : AppCompatActivity() {
 
         val deviceName = Store.deviceName(this)
         findViewById<TextView>(R.id.txtUser).text =
-            Store.email(this) + if (deviceName.isNotBlank()) "  •  $deviceName" else ""
+            Store.email(this) + (if (deviceName.isNotBlank()) "  •  $deviceName" else "") + " ✏️"
 
         findViewById<Button>(R.id.btnLogout).setOnClickListener { confirmLogout() }
+        findViewById<TextView>(R.id.txtUser).setOnClickListener {
+            if (Store.isParentMode(this)) askPin("Parent PIN needed to rename") { renamePhone() } else renamePhone()
+        }
         findViewById<Button>(R.id.btnAccess).setOnClickListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
@@ -277,6 +280,40 @@ class MainActivity : AppCompatActivity() {
         Store.logout(this)
         startActivity(Intent(this, LoginActivity::class.java))
         finish()
+    }
+
+    private fun renamePhone() {
+        val input = EditText(this).apply {
+            setText(Store.deviceName(this@MainActivity))
+            hint = "e.g. Sudheer phone, Kittu phone"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            filters = arrayOf<InputFilter>(InputFilter.LengthFilter(30))
+        }
+        val box = LinearLayout(this).apply {
+            setPadding(48, 16, 48, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Phone name")
+            .setMessage("This name is shown on the family dashboard.")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isNotEmpty()) {
+                    Store.setDeviceName(this, name)
+                    findViewById<TextView>(R.id.txtUser).text = Store.email(this) + "  •  " + name + " ✏️"
+                    val app = applicationContext
+                    Thread {
+                        try {
+                            Cloud.upload(app)
+                        } catch (ex: Exception) {
+                        }
+                    }.start()
+                    toast("Saved. Dashboard updates in a moment.")
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     // ---------- Parent mode ----------

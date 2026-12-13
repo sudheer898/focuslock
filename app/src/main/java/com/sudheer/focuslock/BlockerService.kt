@@ -85,6 +85,20 @@ class BlockerService : AccessibilityService() {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         if (pkg in ignored) return
 
+        // Overlays (Samsung Wallet bar, edge panels, bubbles) also send window events.
+        // Only accept the event if that app really owns the active window.
+        if (activePackage() != pkg) return
+        switchTo(pkg)
+    }
+
+    /** Package of the window the user is actually using right now. */
+    private fun activePackage(): String? = try {
+        rootInActiveWindow?.packageName?.toString()
+    } catch (ex: Exception) {
+        null
+    }
+
+    private fun switchTo(pkg: String) {
         if (pkg != currentPkg) {
             addElapsed()
             if (pkg != packageName && pkg !in launchers) Store.addOpen(this, pkg)
@@ -154,6 +168,11 @@ class BlockerService : AccessibilityService() {
         tickCount++
         if (tickCount % 300L == 10L) syncNow() // about every 5 minutes
         checkClockJump()
+        // Double-check the real foreground app every second (catches missed or early events).
+        if (screenActive()) {
+            val active = activePackage()
+            if (active != null && active !in ignored && active != currentPkg) switchTo(active)
+        }
         addElapsed()
         val pkg = currentPkg ?: return
         if (pkg == packageName) return
