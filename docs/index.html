@@ -251,7 +251,8 @@
     return out;
   }
 
-  const appsOf = (day) => Object.values((day && day.apps) || {}).filter((a) => a && a.ms > 0).sort((a, b) => b.ms - a.ms);
+  // Hide tiny entries (overlays, quick glances under 30 seconds)
+  const appsOf = (day) => Object.values((day && day.apps) || {}).filter((a) => a && a.ms >= 30000).sort((a, b) => b.ms - a.ms);
 
   // ---------- views ----------
   function show(which) {
@@ -334,6 +335,7 @@
     const apps = appsOf(day);
     const top = apps.length ? apps[0].ms : 1;
     const weekTotal = totals.reduce((a, b) => a + b, 0);
+    const activeDays = Math.max(1, totals.filter((t) => t > 0).length);
     const limits = Object.values(d.limits || {}).sort((a, b) => (a.label || "").localeCompare(b.label || ""));
 
     $("detailView").innerHTML = `
@@ -345,7 +347,7 @@
             <div class="name">${esc(d.name || "Phone")}</div>
             <div class="meta">${esc(d.model || "")} · seen ${esc(ago(d.lastSeen))}</div>
           </div>
-          <div class="big">${dur(weekTotal / 7)}<small>avg / day</small></div>
+          <div class="big">${dur(weekTotal / activeDays)}<small>avg / day</small></div>
         </div>
         <div class="week">
           ${keys.slice().reverse().map((k) => {

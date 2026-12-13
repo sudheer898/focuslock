@@ -33,6 +33,7 @@ class BlockerService : AccessibilityService() {
     private val launchers = HashSet<String>()
     private val syncing = AtomicBoolean(false)
     private var tickCount = 0L
+    private var pendingOpen: String? = null
     private var lastGuardCheck = 0L
     private var lastWall = 0L
     private var lastElapsed = 0L
@@ -101,7 +102,8 @@ class BlockerService : AccessibilityService() {
     private fun switchTo(pkg: String) {
         if (pkg != currentPkg) {
             addElapsed()
-            if (pkg != packageName && pkg !in launchers) Store.addOpen(this, pkg)
+            // Counted as an "open" only once the app really stays on screen (see addElapsed).
+            pendingOpen = if (pkg != packageName && pkg !in launchers) pkg else null
             currentPkg = pkg
             warned5 = false
             warned1 = false
@@ -154,6 +156,10 @@ class BlockerService : AccessibilityService() {
         val delta0 = (now - lastTick).coerceIn(0L, 5000L)
         if (pkg != null && pkg != packageName && pkg !in launchers && delta0 > 0 && screenActive()) {
             Store.addStat(this, pkg, delta0)
+            if (pendingOpen == pkg) {
+                Store.addOpen(this, pkg)
+                pendingOpen = null
+            }
         }
         if (pkg != null && pkg != packageName &&
             Store.limitMin(this, pkg) > 0 && !Store.isLocked(this, pkg) && screenActive()
