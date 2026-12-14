@@ -34,6 +34,10 @@ class BlockerService : AccessibilityService() {
     private val syncing = AtomicBoolean(false)
     private var tickCount = 0L
     private var pendingOpen: String? = null
+    private var sessionPkg: String? = null
+    private var sessionStart = 0L
+    private var sessionSeen = 0L
+    private var sessionMs = 0L
     private var lastGuardCheck = 0L
     private var lastWall = 0L
     private var lastElapsed = 0L
@@ -154,13 +158,25 @@ class BlockerService : AccessibilityService() {
         val now = System.currentTimeMillis()
         val pkg = currentPkg
         val delta0 = (now - lastTick).coerceIn(0L, 5000L)
+        var counted = false
         if (pkg != null && pkg != packageName && pkg !in launchers && delta0 > 0 && screenActive()) {
+            counted = true
+            if (sessionPkg != pkg) {
+                closeSession()
+                sessionPkg = pkg
+                sessionStart = now - delta0
+                sessionMs = 0L
+            }
+            sessionSeen = now
+            sessionMs += delta0
             Store.addStat(this, pkg, delta0)
             if (pendingOpen == pkg) {
                 Store.addOpen(this, pkg)
                 pendingOpen = null
             }
         }
+        // Screen off, home screen or another app for a few seconds = the session is over.
+        if (!counted && sessionPkg != null && now - sessionSeen > 3000) closeSession()
         if (pkg != null && pkg != packageName &&
             Store.limitMin(this, pkg) > 0 && !Store.isLocked(this, pkg) && screenActive()
         ) {
@@ -228,7 +244,16 @@ class BlockerService : AccessibilityService() {
         currentPkg = null
     }
 
+    private fun closeSession() {
+        val p = sessionPkg ?: return
+        if (sessionMs >= 30_000L) Store.addSession(this, p, sessionStart, sessionSeen)
+        sessionPkg = null
+        sessionMs = 0L
+    }
+
     private fun syncNow() {
+        // Let the dashboard show what is open right now.
+        Store.setLiveSession(this, if (sessionMs >= 30_000L) sessionPkg else null, sessionStart, sessionSeen)
         if (!Cloud.enabled() || !Store.hasCloud(this)) return
         if (!syncing.compareAndSet(false, true)) return
         val app = applicationContext
@@ -249,6 +274,7 @@ class BlockerService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        closeSession()
         handler.removeCallbacks(tick)
         super.onDestroy()
     }

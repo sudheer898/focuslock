@@ -153,8 +153,21 @@ object Cloud {
             )
         }
         val name = Store.deviceName(c).ifBlank { Build.MODEL ?: "Phone" }
+        val livePkg = Store.livePkg(c)
+        val live = if (livePkg != null && System.currentTimeMillis() - Store.liveSeen(c) < 10 * 60_000L) {
+            map(
+                JSONObject()
+                    .put("pkg", str(livePkg))
+                    .put("label", str(label(c, livePkg)))
+                    .put("start", int(Store.liveStart(c)))
+                    .put("seen", int(Store.liveSeen(c)))
+            )
+        } else {
+            map(JSONObject())
+        }
         val device = JSONObject().put(
             "fields", JSONObject()
+                .put("live", live)
                 .put("name", str(name))
                 .put("model", str("${Build.MANUFACTURER} ${Build.MODEL}"))
                 .put("lastSeen", int(System.currentTimeMillis()))
@@ -183,8 +196,31 @@ object Cloud {
                     )
                 )
             }
+            val sessionValues = org.json.JSONArray()
+            val raw = Store.sessionsForDay(c, day)
+            val labels = HashMap<String, String>()
+            for (i in 0 until raw.length()) {
+                val o = raw.optJSONObject(i) ?: continue
+                val pkg = o.optString("p")
+                val lbl = labels.getOrPut(pkg) { label(c, pkg) }
+                sessionValues.put(
+                    map(
+                        JSONObject()
+                            .put("pkg", str(pkg))
+                            .put("label", str(lbl))
+                            .put("start", int(o.optLong("s")))
+                            .put("end", int(o.optLong("e")))
+                    )
+                )
+            }
             val doc = JSONObject().put(
                 "fields", JSONObject()
+                    .put(
+                        "sessions", JSONObject().put(
+                            "arrayValue",
+                            if (sessionValues.length() > 0) JSONObject().put("values", sessionValues) else JSONObject()
+                        )
+                    )
                     .put("date", str(day))
                     .put("totalMs", int(total))
                     .put("updated", int(System.currentTimeMillis()))

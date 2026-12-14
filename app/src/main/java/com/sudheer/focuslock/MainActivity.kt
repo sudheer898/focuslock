@@ -98,6 +98,7 @@ class MainActivity : AppCompatActivity() {
             val app = applicationContext
             Thread {
                 try {
+                    Thread.sleep(4000) // let the blocker close the last app session first
                     Cloud.upload(app)
                 } catch (ex: Exception) {
                 }

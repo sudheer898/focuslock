@@ -37,6 +37,38 @@ object Store {
         p.edit().putInt(k, p.getInt(k, 0) + 1).apply()
     }
 
+    /** One time an app was used: [start, end] (only sessions of 30 seconds or more are saved). */
+    fun addSession(c: Context, pkg: String, start: Long, end: Long) {
+        val day = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(start))
+        val p = prefs(c)
+        val k = "ss|$day"
+        val arr = try {
+            org.json.JSONArray(p.getString(k, "[]"))
+        } catch (ex: Exception) {
+            org.json.JSONArray()
+        }
+        if (arr.length() >= 400) return
+        arr.put(org.json.JSONObject().put("p", pkg).put("s", start).put("e", end))
+        p.edit().putString(k, arr.toString()).apply()
+    }
+
+    fun sessionsForDay(c: Context, day: String): org.json.JSONArray = try {
+        org.json.JSONArray(prefs(c).getString("ss|$day", "[]"))
+    } catch (ex: Exception) {
+        org.json.JSONArray()
+    }
+
+    /** The app being used right now (shown as "live" on the dashboard). */
+    fun setLiveSession(c: Context, pkg: String?, start: Long, lastSeen: Long) {
+        val e = prefs(c).edit()
+        if (pkg == null) e.remove("live_pkg") else e.putString("live_pkg", pkg)
+        e.putLong("live_start", start).putLong("live_seen", lastSeen).apply()
+    }
+
+    fun livePkg(c: Context): String? = prefs(c).getString("live_pkg", null)
+    fun liveStart(c: Context): Long = prefs(c).getLong("live_start", 0L)
+    fun liveSeen(c: Context): Long = prefs(c).getLong("live_seen", 0L)
+
     /** pkg -> [milliseconds, opens] */
     fun statsForDay(c: Context, day: String): Map<String, LongArray> {
         val out = HashMap<String, LongArray>()
@@ -56,7 +88,7 @@ object Store {
         val p = prefs(c)
         val e = p.edit()
         p.all.keys.forEach { k ->
-            if (k.startsWith("st|") || k.startsWith("so|")) {
+            if (k.startsWith("st|") || k.startsWith("so|") || k.startsWith("ss|")) {
                 val day = k.split('|').getOrNull(1)
                 if (day == null || day !in keep) e.remove(k)
             }
